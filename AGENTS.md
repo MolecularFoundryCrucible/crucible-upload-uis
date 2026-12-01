@@ -36,16 +36,16 @@ These are repository rules, not optional style preferences.
 
 ## 2. Current repository status
 
-Snapshot checked on **2026-11-25**, before committing the SPECTRE work described below:
+Snapshot checked on **2026-12-01**, before committing the grouped-SUR ingestion-skip follow-up:
 
 | Item | Current state |
 |---|---|
-| Branch | SPECTRE work prepared on `spectre-mixed-session-upload`, based on `main` |
-| Base HEAD | `97c092f` (`Merge branch 'update-attolight-ingestor'`) |
+| Branch | Follow-up prepared on `skip-attolight-child-ingestion`, based on merged `main` |
+| Base HEAD | `d5e81a4` (`Merge pull request #25 from MolecularFoundryCrucible/spectre-mixed-session-upload`) |
 | Remote state | Base `main` matched `origin/main` when checked |
-| Tracked working tree | Clean before the SPECTRE implementation and this documentation update |
+| Tracked working tree | Clean before this follow-up |
 | Excluded untracked file | `tests/2026-04-02_11-40-14.yaml`; pre-existing, left untouched and not inspected |
-| Tests | **68 passed**; the 12 SPECTRE tests use synthetic files and mock all live writes |
+| Tests | **70 passed**, including 14 SPECTRE tests with synthetic files and mocked live writes |
 | Python | `.python-version` selects **3.13**; `requires-python = ">=3.13"` |
 | Package manager | `uv`; dependencies are resolved in `uv.lock` |
 | Configured lint/format/CI | None found in this repository |
@@ -149,14 +149,21 @@ XML/TXT parent parsing from SUR-child creation so each SUR can use the existing
 per-file `upload-dataset` leaf. No decision has been made.
 
 The current bridge is not a precedent for migrating other instruments to local
-parsing. Grouped SUR files are parsed locally for child packet metadata and are
-then uploaded by `push_packet()` without `skip_ingestion`, so normal server-side
-SUR ingestion is also requested. Real-data behavior and the duplicate parsing
-pass must be reviewed before treating the bridge as the final design. Existing
-children are skipped by name during packet retries, which currently cannot
-repair a file-less or unlinked child. Tests use synthetic XML/SUR placeholders;
-no real DigitalSurf parse, live compound upload, or production record hierarchy
-has been validated yet.
+parsing. With `crucible-ingestion` **0.3.6**, the group flow calls
+`push_packet(..., skip_child_ingestion=True)`. Grouped SUR files are parsed once
+locally, their metadata and thumbnails are retained from the packet, and their
+bytes are attached with `skip_ingestion=True` and `SurIngestor` provenance. This
+removed the original duplicate local-plus-server parsing pass for grouped SUR
+files; standalone SUR files still request ordinary server-side `SurIngestor`
+processing. The ingestion option defaults to false everywhere else, preserving
+existing preview and packet-push behavior.
+
+**This refinement does not close the larger server-side compound-workspace
+question above.** Also, existing children are skipped by name during packet
+retries, which currently cannot repair a file-less or unlinked child. Tests use
+synthetic XML/SUR placeholders and mock all client calls; no real DigitalSurf
+parse, live compound upload, or production record hierarchy has been validated
+yet.
 
 ## 3. What this application is
 
@@ -574,8 +581,9 @@ crucible-ingestion = { git = "https://github.com/MolecularFoundryCrucible/crucib
 
 Current locked sources:
 
-- `crucible-ingestion` **0.3.3** at commit
-  `511c66ac98af7d85023ac648701c294272b73d41`, including Attolight and SUR ingestors
+- `crucible-ingestion` **0.3.6** at commit
+  `9757e4ddc1c33f2fb8c5a0c623cb16d8baa60f46`, including Attolight and SUR
+  ingestors plus `push_packet(..., skip_child_ingestion=True)` support
 - `nano-crucible` **4.0.1** from PyPI, targeting the Crucible API v4 multipart routes
 
 An unversioned Git dependency in `pyproject.toml` does **not** mean the running
@@ -605,11 +613,11 @@ Run the repository tests with:
 uv run pytest
 ```
 
-Current observed result on 2026-11-25:
+Current observed result on 2026-12-01:
 
 ```text
-68 collected
-68 passed
+70 collected
+70 passed
 ```
 
 The two formerly stale session tests documented in an earlier version of this

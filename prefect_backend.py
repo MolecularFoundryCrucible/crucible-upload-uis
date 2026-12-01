@@ -1508,7 +1508,7 @@ def flow_attolight_group_upload(files: list[str], sur_files: list[str],
         )
 
     packet = task_parse_attolight_group(files[0], new_ds_dsid, sur_files, sample_unique_id)
-    task_push_local_packet(packet)
+    task_push_local_packet(packet, skip_child_ingestion=True)
     for path in files:
         task_push_local_file(new_ds_dsid, path, packet.ingestion_class)
 
@@ -1867,6 +1867,7 @@ def task_parse_attolight_group(xml_file: str, dsid: str, sur_files: list[str],
                 f"for manifest {xml_file!r}"
             )
         matches[0]['files_to_upload'] = [path]
+        matches[0]['ingestion_class'] = 'SurIngestor'
         matches[0]['sample_links'] = list(dict.fromkeys(
             list(matches[0].get('sample_links') or []) + sample_ids
         ))
@@ -1874,7 +1875,7 @@ def task_parse_attolight_group(xml_file: str, dsid: str, sur_files: list[str],
 
 
 @task(retries=2, retry_delay_seconds=5)
-def task_push_local_packet(packet) -> None:
+def task_push_local_packet(packet, skip_child_ingestion: bool = False) -> None:
     c = _require_client()
     import crucible_ingestion
     from crucible_ingestion import push_packet
@@ -1882,7 +1883,8 @@ def task_push_local_packet(packet) -> None:
     with _INGESTION_CLIENT_LOCK:
         crucible_ingestion.set_client(_CompatIngestionClientProxy(c))
         try:
-            push_packet(packet, include_file=False)
+            push_packet(packet, include_file=False,
+                        skip_child_ingestion=skip_child_ingestion)
         finally:
             crucible_ingestion.set_client(c)
 

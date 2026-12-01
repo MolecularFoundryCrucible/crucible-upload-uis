@@ -161,6 +161,7 @@ class SpectreSessionTests(unittest.TestCase):
         )
         for child, path in zip(packet.children, sur_paths):
             self.assertEqual(child["files_to_upload"], [path])
+            self.assertEqual(child["ingestion_class"], "SurIngestor")
             self.assertEqual(child["sample_links"], [SAMPLE_MFID])
 
     def test_local_parse_rejects_missing_sur_children(self):
@@ -200,7 +201,7 @@ class SpectreSessionTests(unittest.TestCase):
         self.assertEqual(mock_create.call_args.kwargs["dataset_name"], "workspace.xml")
         self.assertFalse(mock_create.call_args.kwargs["wait_for_ingestion"])
         mock_parse.assert_called_once_with(xml, DATASET_MFID, surs, SAMPLE_MFID)
-        mock_push_packet.assert_called_once_with(packet)
+        mock_push_packet.assert_called_once_with(packet, skip_child_ingestion=True)
         self.assertEqual(mock_push_file.call_args_list, [
             call(DATASET_MFID, xml, "AttolightCLIngestor"),
             call(DATASET_MFID, txt, "AttolightCLIngestor"),
@@ -208,6 +209,60 @@ class SpectreSessionTests(unittest.TestCase):
         mock_link_session.assert_called_once_with(DATASET_MFID, SESSION_MFID)
         mock_link_sample.assert_called_once_with(DATASET_MFID, SAMPLE_MFID)
         mock_post.assert_called_once_with("spectre", DATASET_MFID)
+
+    def test_packet_push_forwards_skip_child_ingestion_only_when_requested(self):
+        packet = SimpleNamespace()
+        with patch.object(pb, "_require_client", return_value=MagicMock()), \
+             patch("crucible_ingestion.set_client"), \
+             patch("crucible_ingestion.push_packet") as mock_push:
+            pb.task_push_local_packet.fn(packet)
+            pb.task_push_local_packet.fn(packet, skip_child_ingestion=True)
+
+        self.assertEqual(mock_push.call_args_list, [
+            call(packet, include_file=False, skip_child_ingestion=False),
+            call(packet, include_file=False, skip_child_ingestion=True),
+        ])
+
+    def test_packet_push_attaches_child_sur_without_requesting_server_ingestion(self):
+        from crucible_ingestion.packet import IngestionPacket
+
+        child_dsid = "child-dataset-mfid"
+        sur_path = str(self.root / "one.sur")
+        packet = IngestionPacket(
+            unique_id=DATASET_MFID,
+            ingestion_class="AttolightCLIngestor",
+            dataset_fields={"dataset_name": "workspace.xml"},
+            children=[{
+                "dataset": {
+                    "unique_id": child_dsid,
+                    "dataset_name": "one.sur",
+                    "instrument_id": "spectre",
+                },
+                "scientific_metadata": {"parsed": "locally"},
+                "parent_id": DATASET_MFID,
+                "sample_links": [SAMPLE_MFID],
+                "files_to_upload": [sur_path],
+                "ingestion_class": "SurIngestor",
+                "thumbnails": [],
+            }],
+        )
+        mock_client = MagicMock()
+        mock_client.datasets.update.return_value = {"unique_id": DATASET_MFID}
+        mock_client.datasets.list_children.return_value = []
+        mock_client.datasets.create.return_value = {"dataset_mfid": child_dsid}
+        mock_client.datasets.add_file.return_value = {"ingestion_request": {"id": 7}}
+        with patch.object(pb, "_require_client", return_value=mock_client), \
+             patch("crucible_ingestion.data_ingestion.get_ingestion_githash", return_value="test"):
+            pb.task_push_local_packet.fn(packet, skip_child_ingestion=True)
+
+        self.assertNotIn("files", mock_client.datasets.create.call_args.kwargs)
+        mock_client.datasets.link.assert_called_once_with(DATASET_MFID, child_dsid)
+        mock_client.datasets.link_sample.assert_called_once_with(child_dsid, SAMPLE_MFID)
+        add_file_kwargs = mock_client.datasets.add_file.call_args.kwargs
+        self.assertEqual(add_file_kwargs["dataset_mfid"], child_dsid)
+        self.assertEqual(add_file_kwargs["file_path"], sur_path)
+        self.assertEqual(add_file_kwargs["ingestion_class"], "SurIngestor")
+        self.assertTrue(add_file_kwargs["skip_ingestion"])
 
     def test_spectre_flow_forces_file_specific_ingestors_only_for_xml_and_sur(self):
         grouped = write_manifest(self.root, "workspace", ["one.sur"])

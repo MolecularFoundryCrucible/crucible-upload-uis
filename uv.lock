@@ -433,8 +433,8 @@ wheels = [
 
 [[package]]
 name = "crucible-ingestion"
-version = "0.3.3"
-source = { git = "https://github.com/MolecularFoundryCrucible/crucible-ingestion#511c66ac98af7d85023ac648701c294272b73d41" }
+version = "0.3.6"
+source = { git = "https://github.com/MolecularFoundryCrucible/crucible-ingestion#9757e4ddc1c33f2fb8c5a0c623cb16d8baa60f46" }
 dependencies = [
     { name = "aicspylibczi" },
     { name = "gdstk" },

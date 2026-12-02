@@ -622,10 +622,11 @@ def _session_path_key(path: str | Path) -> str:
 def plan_spectre_session_files(session_files: list[str]) -> dict[str, list]:
     """Split a SPECTRE session into XML groups, standalone SUR and ordinary files.
 
-    Only an AttolightWorkspace XML manifest claims its sibling TXT and SUR files. A
-    nearby TXT never implicitly belongs to a SUR file. This is a pure preflight: all
-    manifests are validated and all duplicate ownership is reported before any child
-    flow is submitted.
+    Only an AttolightWorkspace XML manifest claims its sibling TXT and SUR files.
+    Unclaimed TXT files are metadata sidecars, not primary SPECTRE datasets; they are
+    reported in ignored_txt rather than uploaded independently. A nearby TXT never
+    implicitly belongs to a SUR file. This is a pure preflight: all manifests are
+    validated and all duplicate ownership is reported before any child flow is submitted.
     """
     import xml.etree.ElementTree as ET
 
@@ -697,9 +698,13 @@ def plan_spectre_session_files(session_files: list[str]) -> dict[str, list]:
         str(p) for p in paths
         if p.suffix.lower() == '.sur' and _session_path_key(p) not in claimed
     ]
+    ignored_txt = [
+        str(p) for p in paths
+        if p.suffix.lower() == '.txt' and _session_path_key(p) not in claimed
+    ]
     ordinary_files = [
         str(p) for p in paths
-        if p.suffix.lower() != '.sur'
+        if p.suffix.lower() not in {'.sur', '.txt'}
         and _session_path_key(p) not in claimed
         and _session_path_key(p) not in grouped_xml_keys
     ]
@@ -707,6 +712,7 @@ def plan_spectre_session_files(session_files: list[str]) -> dict[str, list]:
         'groups': groups,
         'standalone_sur': standalone_sur,
         'ordinary_files': ordinary_files,
+        'ignored_txt': ignored_txt,
     }
 
 
@@ -1534,7 +1540,8 @@ def flow_spectre_session_upload(file: str, instrument_name: str, project_id: str
     logger.info(
         f"SPECTRE session plan: {len(plan['groups'])} XML group(s), "
         f"{len(plan['standalone_sur'])} standalone SUR file(s), "
-        f"{len(plan['ordinary_files'])} ordinary file(s)"
+        f"{len(plan['ordinary_files'])} ordinary file(s); "
+        f"ignoring {len(plan['ignored_txt'])} unclaimed TXT file(s)"
     )
 
     session_name, session_dsid = create_session(

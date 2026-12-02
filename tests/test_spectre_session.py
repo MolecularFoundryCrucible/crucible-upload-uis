@@ -76,9 +76,11 @@ class SpectreSessionTests(unittest.TestCase):
         self.assertEqual(plan["groups"][1]["sur_files"], [str(group_b[2])])
         self.assertEqual(plan["standalone_sur"], [str(standalone)])
         self.assertEqual(
-            set(plan["ordinary_files"]), {str(orphan_txt), str(ordinary), str(other_xml)}
+            set(plan["ordinary_files"]), {str(ordinary), str(other_xml)}
         )
+        self.assertEqual(plan["ignored_txt"], [str(orphan_txt)])
         self.assertNotIn(str(group_a[1]), plan["ordinary_files"])
+        self.assertNotIn(str(group_a[1]), plan["ignored_txt"])
         self.assertNotIn(str(group_a[2]), plan["standalone_sur"])
 
     def test_discovery_includes_spectre_xml_and_sur(self):
@@ -87,6 +89,20 @@ class SpectreSessionTests(unittest.TestCase):
         standalone.write_bytes(b"standalone")
         discovered = pb.task_identify_session_files.fn(str(self.root), "spectre")
         self.assertEqual(set(discovered), {str(p) for p in [*grouped, standalone]})
+
+    def test_orphan_txt_is_skipped_but_mrc_companion_txt_is_retained(self):
+        mrc = self.root / "scan.mrc"
+        sidecar = self.root / "scan.txt"
+        mrc.write_bytes(b"mrc data")
+        sidecar.write_text("FEI acquisition parameters", encoding="utf-8")
+
+        plan = pb.plan_spectre_session_files([str(mrc), str(sidecar)])
+
+        self.assertEqual(plan["ordinary_files"], [str(mrc)])
+        self.assertEqual(plan["ignored_txt"], [str(sidecar)])
+        self.assertEqual(
+            pb._session_files_with_companions(str(mrc)), [str(mrc), str(sidecar)]
+        )
 
     def test_non_attolight_and_malformed_xml_remain_ordinary(self):
         other = self.root / "other.xml"

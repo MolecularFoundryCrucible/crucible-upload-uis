@@ -36,16 +36,16 @@ These are repository rules, not optional style preferences.
 
 ## 2. Current repository status
 
-Snapshot checked on **2026-12-01**, before committing the grouped-SUR ingestion-skip follow-up:
+Snapshot checked on **2026-12-01**, before committing the unclaimed-TXT routing follow-up:
 
 | Item | Current state |
 |---|---|
-| Branch | Follow-up prepared on `skip-attolight-child-ingestion`, based on merged `main` |
-| Base HEAD | `d5e81a4` (`Merge pull request #25 from MolecularFoundryCrucible/spectre-mixed-session-upload`) |
+| Branch | Follow-up prepared on `skip-spectre-unclaimed-txt`, based on merged `main` |
+| Base HEAD | `322adb5` (`Merge pull request #26 from MolecularFoundryCrucible/skip-attolight-child-ingestion`) |
 | Remote state | Base `main` matched `origin/main` when checked |
 | Tracked working tree | Clean before this follow-up |
 | Excluded untracked file | `tests/2026-04-02_11-40-14.yaml`; pre-existing, left untouched and not inspected |
-| Tests | **70 passed**, including 14 SPECTRE tests with synthetic files and mocked live writes |
+| Tests | **71 passed**, including 15 SPECTRE tests with synthetic files and mocked live writes |
 | Python | `.python-version` selects **3.13**; `requires-python = ">=3.13"` |
 | Package manager | `uv`; dependencies are resolved in `uv.lock` |
 | Configured lint/format/CI | None found in this repository |
@@ -125,9 +125,12 @@ referenced sibling TXT/SUR files; each becomes one XML-group dataset with the XM
 and TXT attached and one child dataset per referenced SUR. Three SUR files is a
 common case, not an invariant. Unclaimed SUR files become standalone session
 children through the ordinary `upload-dataset` deployment with `SurIngestor`.
-Other accepted files retain the generic session behavior and user-selected
-ingestor. The selected existing sample is linked to the session, XML groups,
-all grouped SUR children, and standalone children.
+Unclaimed TXT files are now explicitly ignored instead of becoming their own
+datasets; they remain discoverable for manifest grouping and are still included
+as MRC companions when a same-stem MRC primary is uploaded. Other accepted files
+retain the generic session behavior and user-selected ingestor. The selected
+existing sample is linked to the session, XML groups, all grouped SUR children,
+and standalone children.
 
 The XML groups use a **local-packet compatibility bridge**, not the usual
 upload-then-ingest-on-server path. `AttolightCLIngestor` expects the XML's sibling
@@ -160,10 +163,18 @@ existing preview and packet-push behavior.
 
 **This refinement does not close the larger server-side compound-workspace
 question above.** Also, existing children are skipped by name during packet
-retries, which currently cannot repair a file-less or unlinked child. Tests use
-synthetic XML/SUR placeholders and mock all client calls; no real DigitalSurf
-parse, live compound upload, or production record hierarchy has been validated
-yet.
+retries, which currently cannot repair a file-less or unlinked child.
+
+On **2026-12-01**, an instrument user reported successful XML-group uploads but
+standalone SUR requests reaching the server Processing tab as `not supported`.
+That status is assigned before SUR content parsing. Confirm the actual worker's
+ingestion version/registry and the job's `filename`/`file_name`: current
+`SurIngestor.is_file_supported()` checks `self.file_to_upload` rather than
+`self.match_name`, so extensionless storage paths are one possible cause.
+Changing grouped SUR uploads to local parsing would not repair that independent
+server-side route. The unit suite uses synthetic XML/SUR placeholders and mocks
+all client calls; no local real-data DigitalSurf or live-upload verification was
+performed while implementing these changes.
 
 ## 3. What this application is
 
@@ -616,8 +627,8 @@ uv run pytest
 Current observed result on 2026-12-01:
 
 ```text
-70 collected
-70 passed
+71 collected
+71 passed
 ```
 
 The two formerly stale session tests documented in an earlier version of this

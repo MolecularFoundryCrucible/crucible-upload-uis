@@ -1505,8 +1505,16 @@ def flow_attolight_group_upload(files: list[str], sur_files: list[str],
     if len(files) != 2 or Path(files[0]).suffix.lower() != '.xml' or Path(files[1]).suffix.lower() != '.txt':
         raise ValueError("Attolight group files must be exactly [XML, TXT]")
 
-    new_ds_dsid = dsid
-    if not dsid or not dataset_exists(dsid):
+    if dsid and dataset_exists(dsid):
+        # A re-run reuses the group; apply this upload's comments to it the way
+        # flow_upload_dataset updates any other existing session child. Keywords are left
+        # out so the group does not add another concurrent keyword write to the session.
+        new_ds_dsid = task_update_dataset(
+            files=[], dsid=dsid, instrument_name=instrument_name, project_id=project_id,
+            orcid=orcid, session_name=session_name, kw_list=[], comments=comments,
+            wait_for_ingestion=False,
+        )
+    else:
         new_ds_dsid = task_create_dataset(
             files=[], dsid=dsid, instrument_name=instrument_name, project_id=project_id,
             orcid=orcid, session_name=session_name, kw_list=kw_list or [], comments=comments,
@@ -1515,6 +1523,7 @@ def flow_attolight_group_upload(files: list[str], sur_files: list[str],
 
     packet = task_parse_attolight_group(files[0], new_ds_dsid, sur_files, sample_unique_id)
     task_push_local_packet(packet, skip_child_ingestion=True)
+    task_comment_attolight_children(new_ds_dsid, packet, comments)
     for path in files:
         task_push_local_file(new_ds_dsid, path, packet.ingestion_class)
 
@@ -1879,6 +1888,30 @@ def task_parse_attolight_group(xml_file: str, dsid: str, sur_files: list[str],
             list(matches[0].get('sample_links') or []) + sample_ids
         ))
     return packet
+
+
+@task(retries=2, retry_delay_seconds=5)
+def task_comment_attolight_children(group_dsid: str, packet, comments: str | None) -> None:
+    """Add the upload's comments to every grouped SUR child, like every other session child.
+
+    push_packet creates children with their parsed metadata only, and skips children that
+    already exist, so this runs after every push. Children are matched by name under the
+    group, which also brings existing children up to date on a re-run. Keywords are not
+    added: concurrent keyword creation can fail on the API, and keywords are little used.
+    """
+    if not comments:
+        return
+    c = _require_client()
+    existing = {ch['dataset_name']: ch['unique_id']
+                for ch in c.datasets.list_children(group_dsid, limit=None)}
+    for child in packet.children or []:
+        name = (child.get('dataset') or {}).get('dataset_name')
+        child_dsid = existing.get(name)
+        if not child_dsid:
+            raise RuntimeError(f"Grouped child {name!r} was not found under {group_dsid} after the push")
+        # Merge (PATCH) so the locally parsed SUR metadata is kept.
+        c.datasets.update_scientific_metadata(child_dsid, {'comments': comments},
+                                              overwrite=False)
 
 
 @task(retries=2, retry_delay_seconds=5)

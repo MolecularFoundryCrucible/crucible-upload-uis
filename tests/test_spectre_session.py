@@ -200,6 +200,7 @@ class SpectreSessionTests(unittest.TestCase):
              patch.object(pb, "task_create_dataset", return_value=DATASET_MFID) as mock_create, \
              patch.object(pb, "task_parse_attolight_group", return_value=packet) as mock_parse, \
              patch.object(pb, "task_push_local_packet") as mock_push_packet, \
+             patch.object(pb, "task_comment_attolight_children") as mock_comment, \
              patch.object(pb, "task_push_local_file") as mock_push_file, \
              patch.object(pb, "task_link_dataset_to_session") as mock_link_session, \
              patch.object(pb, "task_link_dataset_and_sample") as mock_link_sample, \
@@ -218,6 +219,7 @@ class SpectreSessionTests(unittest.TestCase):
         self.assertFalse(mock_create.call_args.kwargs["wait_for_ingestion"])
         mock_parse.assert_called_once_with(xml, DATASET_MFID, surs, SAMPLE_MFID)
         mock_push_packet.assert_called_once_with(packet, skip_child_ingestion=True)
+        mock_comment.assert_called_once_with(DATASET_MFID, packet, "comment")
         self.assertEqual(mock_push_file.call_args_list, [
             call(DATASET_MFID, xml, "AttolightCLIngestor"),
             call(DATASET_MFID, txt, "AttolightCLIngestor"),
@@ -225,6 +227,77 @@ class SpectreSessionTests(unittest.TestCase):
         mock_link_session.assert_called_once_with(DATASET_MFID, SESSION_MFID)
         mock_link_sample.assert_called_once_with(DATASET_MFID, SAMPLE_MFID)
         mock_post.assert_called_once_with("spectre", DATASET_MFID)
+
+    def test_group_rerun_updates_existing_group_instead_of_creating(self):
+        packet = SimpleNamespace(ingestion_class="AttolightCLIngestor")
+        xml = str(self.root / "workspace.xml")
+        txt = str(self.root / "workspace.txt")
+        with patch.object(pb, "dataset_exists", return_value=True), \
+             patch.object(pb, "task_update_dataset", return_value=DATASET_MFID) as mock_update, \
+             patch.object(pb, "task_create_dataset") as mock_create, \
+             patch.object(pb, "task_parse_attolight_group", return_value=packet), \
+             patch.object(pb, "task_push_local_packet"), \
+             patch.object(pb, "task_comment_attolight_children") as mock_comment, \
+             patch.object(pb, "task_push_local_file"), \
+             patch.object(pb, "task_link_dataset_to_session"), \
+             patch.object(pb, "task_link_dataset_and_sample"), \
+             patch.object(pb, "_run_post_processing"):
+            result = pb.flow_attolight_group_upload.fn(
+                files=[xml, txt], sur_files=[str(self.root / "one.sur")],
+                instrument_name="spectre", project_id="MFP00001", orcid="owner",
+                session_name="run", session_dsid=SESSION_MFID, dsid=DATASET_MFID,
+                sample_unique_id=SAMPLE_MFID, kw_list=["rerun"], comments="second pass",
+                ingestor="AttolightCLIngestor",
+            )
+
+        self.assertEqual(result, DATASET_MFID)
+        mock_create.assert_not_called()
+        kwargs = mock_update.call_args.kwargs
+        self.assertEqual(kwargs["files"], [])
+        self.assertEqual(kwargs["dsid"], DATASET_MFID)
+        self.assertEqual(kwargs["kw_list"], [])
+        self.assertEqual(kwargs["comments"], "second pass")
+        self.assertFalse(kwargs["wait_for_ingestion"])
+        mock_comment.assert_called_once_with(DATASET_MFID, packet, "second pass")
+
+    def test_child_comments_are_merged_without_adding_keywords(self):
+        packet = SimpleNamespace(children=[
+            {"dataset": {"dataset_name": "one.sur"}},
+            {"dataset": {"dataset_name": "two.sur"}},
+        ])
+        mock_client = MagicMock()
+        mock_client.datasets.list_children.return_value = [
+            {"dataset_name": "one.sur", "unique_id": "child-one"},
+            {"dataset_name": "two.sur", "unique_id": "child-two"},
+            {"dataset_name": "unrelated.sur", "unique_id": "child-other"},
+        ]
+        with patch.object(pb, "_require_client", return_value=mock_client):
+            pb.task_comment_attolight_children.fn(DATASET_MFID, packet, "a comment")
+
+        mock_client.datasets.list_children.assert_called_once_with(DATASET_MFID, limit=None)
+        self.assertEqual(mock_client.datasets.update_scientific_metadata.call_args_list, [
+            call("child-one", {"comments": "a comment"}, overwrite=False),
+            call("child-two", {"comments": "a comment"}, overwrite=False),
+        ])
+        mock_client.datasets.add_keyword.assert_not_called()
+
+    def test_child_comments_skip_all_writes_without_a_comment(self):
+        packet = SimpleNamespace(children=[{"dataset": {"dataset_name": "one.sur"}}])
+        mock_client = MagicMock()
+        with patch.object(pb, "_require_client", return_value=mock_client):
+            pb.task_comment_attolight_children.fn(DATASET_MFID, packet, None)
+            pb.task_comment_attolight_children.fn(DATASET_MFID, packet, "")
+
+        mock_client.datasets.list_children.assert_not_called()
+        mock_client.datasets.update_scientific_metadata.assert_not_called()
+
+    def test_child_comments_fail_when_a_pushed_child_is_missing(self):
+        packet = SimpleNamespace(children=[{"dataset": {"dataset_name": "one.sur"}}])
+        mock_client = MagicMock()
+        mock_client.datasets.list_children.return_value = []
+        with patch.object(pb, "_require_client", return_value=mock_client):
+            with self.assertRaisesRegex(RuntimeError, "one.sur"):
+                pb.task_comment_attolight_children.fn(DATASET_MFID, packet, "comment")
 
     def test_packet_push_forwards_skip_child_ingestion_only_when_requested(self):
         packet = SimpleNamespace()

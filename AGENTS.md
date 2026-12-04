@@ -45,7 +45,7 @@ Snapshot checked on **2026-12-01**, before committing the unclaimed-TXT routing 
 | Remote state | Base `main` matched `origin/main` when checked |
 | Tracked working tree | Clean before this follow-up |
 | Excluded untracked file | `tests/2026-04-02_11-40-14.yaml`; pre-existing, left untouched and not inspected |
-| Tests | **73 passed**, including 17 SPECTRE tests with synthetic files and mocked live writes |
+| Tests | **77 passed**, including 21 SPECTRE tests with synthetic files and mocked live writes |
 | Python | `.python-version` selects **3.13**; `requires-python = ">=3.13"` |
 | Package manager | `uv`; dependencies are resolved in `uv.lock` |
 | Configured lint/format/CI | None found in this repository |
@@ -164,6 +164,31 @@ existing preview and packet-push behavior.
 **This refinement does not close the larger server-side compound-workspace
 question above.** Also, existing children are skipped by name during packet
 retries, which currently cannot repair a file-less or unlinked child.
+
+**Comments on grouped records.** `push_packet` creates grouped SUR children with
+their parsed metadata only, so after every push `task_comment_attolight_children`
+merges the upload's `comments` into each child (matched by name under the group;
+`overwrite=False` keeps the parsed SUR metadata). It also updates existing
+children on a re-run. A re-run that reuses an existing XML group calls
+`task_update_dataset` with the new comments, like `flow_upload_dataset` does for
+other existing children. Grouped children and re-run groups deliberately get **no
+user keywords**: the Crucible API returns 500 (`UniqueViolation` on
+`uniquekeys`) when parallel session children create the same new keyword at
+once, and the user decided on 2026-12-04 that keywords were not worth adding
+more concurrent writes for. That API race also affects the standard
+`upload-dataset` path (keywords are added at create and on update), and can fail
+a session child that adds a brand-new keyword; it is unfixed and belongs in
+crucible-api (create the keyword only if missing).
+
+**Live verification on 2026-12-04** (`11k-project`, sample TF10000, the real
+Prefect stack via `run_deployment`): mixed folders produced the expected tree,
+re-runs reused every dataset without duplicating datasets, children, files,
+ingestion requests or thumbnails, and a manifest referencing a missing SUR failed
+the session flow before any child was written. Known gaps left as is: grouped SUR
+children get the file's local timestamp without a timezone while
+server-ingested records get the UTC upload time (crucible-ingestion
+`parse_file_timestamp`); a failed preflight leaves the empty session record that
+Flask created before the flow started.
 
 On **2026-12-01**, an instrument user reported successful XML-group uploads but
 standalone SUR requests reaching the server Processing tab as `not supported`.
@@ -631,11 +656,11 @@ Run the repository tests with:
 uv run pytest
 ```
 
-Current observed result on 2026-12-03:
+Current observed result on 2026-12-04:
 
 ```text
-73 collected
-73 passed
+77 collected
+77 passed
 ```
 
 The two formerly stale session tests documented in an earlier version of this

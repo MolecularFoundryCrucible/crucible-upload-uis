@@ -45,7 +45,7 @@ Snapshot checked on **2026-12-01**, before committing the unclaimed-TXT routing 
 | Remote state | Base `main` matched `origin/main` when checked |
 | Tracked working tree | Clean before this follow-up |
 | Excluded untracked file | `tests/2026-04-02_11-40-14.yaml`; pre-existing, left untouched and not inspected |
-| Tests | **71 passed**, including 15 SPECTRE tests with synthetic files and mocked live writes |
+| Tests | **73 passed**, including 17 SPECTRE tests with synthetic files and mocked live writes |
 | Python | `.python-version` selects **3.13**; `requires-python = ">=3.13"` |
 | Package manager | `uv`; dependencies are resolved in `uv.lock` |
 | Configured lint/format/CI | None found in this repository |
@@ -152,7 +152,7 @@ XML/TXT parent parsing from SUR-child creation so each SUR can use the existing
 per-file `upload-dataset` leaf. No decision has been made.
 
 The current bridge is not a precedent for migrating other instruments to local
-parsing. With `crucible-ingestion` **0.3.6**, the group flow calls
+parsing. Since `crucible-ingestion` **0.3.6** (now locked at 0.3.9), the group flow calls
 `push_packet(..., skip_child_ingestion=True)`. Grouped SUR files are parsed once
 locally, their metadata and thumbnails are retained from the packet, and their
 bytes are attached with `skip_ingestion=True` and `SurIngestor` provenance. This
@@ -167,14 +167,20 @@ retries, which currently cannot repair a file-less or unlinked child.
 
 On **2026-12-01**, an instrument user reported successful XML-group uploads but
 standalone SUR requests reaching the server Processing tab as `not supported`.
-That status is assigned before SUR content parsing. Confirm the actual worker's
-ingestion version/registry and the job's `filename`/`file_name`: current
-`SurIngestor.is_file_supported()` checks `self.file_to_upload` rather than
-`self.match_name`, so extensionless storage paths are one possible cause.
-Changing grouped SUR uploads to local parsing would not repair that independent
-server-side route. The unit suite uses synthetic XML/SUR placeholders and mocks
-all client calls; no local real-data DigitalSurf or live-upload verification was
-performed while implementing these changes.
+That status is assigned before SUR content parsing. **Root cause confirmed on
+2026-12-02** from production consumer logs: the worker ran crucible-ingestion
+0.3.5, received the correct original `file_name` (`*.sur`) and
+`ingestion_class: SurIngestor`, but processed an extensionless storage path
+(`/mnt/gcs-prod/<dataset>/_files/<upload-id>`). `SurIngestor.is_file_supported()`
+checked the suffix of `self.file_to_upload` rather than `self.match_name`, so it
+rejected the file. Ingestion **0.3.9** fixes this for both `SurIngestor` and
+`AttolightCLIngestor`; `tests/test_spectre_session.py` has regression tests for
+opaque storage paths with original `.sur`/`.xml` names. **The production
+ingestion worker must be upgraded separately** for standalone SUR server
+ingestion to work; updating this uploader only changes its local parser.
+Changing standalone SUR uploads to local parsing is not needed. The unit suite
+uses synthetic XML/SUR placeholders and mocks all client calls; no local
+real-data DigitalSurf or live-upload verification was performed.
 
 ## 3. What this application is
 
@@ -592,9 +598,10 @@ crucible-ingestion = { git = "https://github.com/MolecularFoundryCrucible/crucib
 
 Current locked sources:
 
-- `crucible-ingestion` **0.3.6** at commit
-  `9757e4ddc1c33f2fb8c5a0c623cb16d8baa60f46`, including Attolight and SUR
-  ingestors plus `push_packet(..., skip_child_ingestion=True)` support
+- `crucible-ingestion` **0.3.9** at commit
+  `8ebf567c0bcd12fe40d8b8c09ca81880365f73ca`, including Attolight and SUR
+  ingestors, `push_packet(..., skip_child_ingestion=True)` support, and
+  `match_name`-based SUR/Attolight file detection for opaque storage paths
 - `nano-crucible` **4.0.1** from PyPI, targeting the Crucible API v4 multipart routes
 
 An unversioned Git dependency in `pyproject.toml` does **not** mean the running
@@ -624,11 +631,11 @@ Run the repository tests with:
 uv run pytest
 ```
 
-Current observed result on 2026-12-01:
+Current observed result on 2026-12-03:
 
 ```text
-71 collected
-71 passed
+73 collected
+73 passed
 ```
 
 The two formerly stale session tests documented in an earlier version of this

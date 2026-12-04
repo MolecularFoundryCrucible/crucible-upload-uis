@@ -280,6 +280,37 @@ class SpectreSessionTests(unittest.TestCase):
         self.assertEqual(add_file_kwargs["ingestion_class"], "SurIngestor")
         self.assertTrue(add_file_kwargs["skip_ingestion"])
 
+    def test_sur_support_uses_original_name_for_opaque_storage_paths(self):
+        from crucible_ingestion.ingestors.sur_ingestor import SurIngestor
+
+        opaque_path = str(self.root / "opaque-upload-id")
+        for file_name in ("measurement.sur", "measurement.SUR"):
+            with self.subTest(file_name=file_name):
+                ingestor = SurIngestor(
+                    file_to_upload=opaque_path, unique_id=DATASET_MFID,
+                    file_name=file_name,
+                )
+                self.assertTrue(ingestor.is_file_supported())
+
+        non_sur = SurIngestor(
+            file_to_upload=opaque_path, unique_id=DATASET_MFID,
+            file_name="metadata.txt",
+        )
+        self.assertFalse(non_sur.is_file_supported())
+
+    def test_attolight_support_uses_original_name_for_opaque_storage_paths(self):
+        from crucible_ingestion.ingestors.attolight_cl_ingestor import AttolightCLIngestor
+
+        opaque_xml = self.root / "opaque-xml-upload-id"
+        opaque_xml.write_text("<AttolightWorkspace />", encoding="utf-8")
+        for file_name in ("workspace.xml", "workspace.XML"):
+            with self.subTest(file_name=file_name):
+                ingestor = AttolightCLIngestor(
+                    file_to_upload=str(opaque_xml), unique_id=DATASET_MFID,
+                    file_name=file_name,
+                )
+                self.assertTrue(ingestor.is_file_supported())
+
     def test_spectre_flow_forces_file_specific_ingestors_only_for_xml_and_sur(self):
         grouped = write_manifest(self.root, "workspace", ["one.sur"])
         standalone = self.root / "standalone.sur"

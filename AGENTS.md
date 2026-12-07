@@ -45,7 +45,7 @@ Snapshot checked on **2026-12-01**, before committing the unclaimed-TXT routing 
 | Remote state | Base `main` matched `origin/main` when checked |
 | Tracked working tree | Clean before this follow-up |
 | Excluded untracked file | `tests/2026-04-02_11-40-14.yaml`; pre-existing, left untouched and not inspected |
-| Tests | **77 passed**, including 21 SPECTRE tests with synthetic files and mocked live writes |
+| Tests | **81 passed**, including 21 SPECTRE tests with synthetic files and mocked live writes |
 | Python | `.python-version` selects **3.13**; `requires-python = ">=3.13"` |
 | Package manager | `uv`; dependencies are resolved in `uv.lock` |
 | Configured lint/format/CI | None found in this repository |
@@ -358,6 +358,17 @@ line spans, preserves other source/comments, appends newly introduced missing
 fields, compiles the result, writes it, and reloads the module. There is no
 session/ingestor override in this file anymore.
 
+**Read settings through `main.py::_conf_value(name)`, never `conf.NAME`.** The
+local file is gitignored and only created when missing, so `git pull` never adds
+a new setting to an existing machine's copy. A direct read of a setting that
+file predates crashes the app: on 2026-12-07 a lab PC whose file had no
+`PRINTER_ID` returned 500 on every `GET /`. `_conf_value` falls back to the
+Config modal's default for the setting's kind, and the Config modal can then
+write the missing field. A new setting must be added to `EDITABLE_FIELDS` so it
+has a default. `tests/test_ui.py::TestStaleLocalConfig` fails on any direct
+`conf.NAME` read in `main.py`. `prefect_backend.py` already reads `PRINTER_ID`
+with `getattr(..., "")`.
+
 ### Shared instruments: `instruments/<name>/__init__.py`
 
 Every subdirectory with an `__init__.py` is imported once when
@@ -656,11 +667,11 @@ Run the repository tests with:
 uv run pytest
 ```
 
-Current observed result on 2026-12-04:
+Current observed result on 2026-12-07:
 
 ```text
-77 collected
-77 passed
+81 collected
+81 passed
 ```
 
 The two formerly stale session tests documented in an earlier version of this

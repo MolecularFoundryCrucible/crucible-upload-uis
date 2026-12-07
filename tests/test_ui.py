@@ -200,3 +200,57 @@ class TestFlaskRoutes(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestStaleLocalConfig(unittest.TestCase):
+    """A lab machine's gitignored instrument_conf.py can predate settings the app reads.
+
+    Missing settings must fall back to defaults instead of crashing the page (seen on a
+    machine whose local file had no PRINTER_ID: every GET / returned 500).
+    """
+
+    FIELDS = ("PRINTER_ID", "DEFAULT_INSTRUMENT_NAME", "DEFAULT_BROWSE_DIR")
+
+    def setUp(self):
+        self._http_patcher = patch.object(
+            requests.Session,
+            "send",
+            side_effect=AssertionError("Hermetic unit test attempted real HTTP request"),
+        )
+        self._http_patcher.start()
+        self.addCleanup(self._http_patcher.stop)
+        for name in self.FIELDS:
+            if hasattr(main.conf, name):
+                self.addCleanup(setattr, main.conf, name, getattr(main.conf, name))
+                delattr(main.conf, name)
+        self.client = main.app.test_client()
+
+    def test_index_loads_with_printing_hidden(self):
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn(b'id="btn-print-barcode"', resp.data)
+
+    def test_instrument_list_has_no_default(self):
+        with patch.object(main.backend, "list_active_instruments", return_value=[]):
+            resp = self.client.get("/api/instruments")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_json()["default"], "")
+
+    def test_set_printer_id_shows_printing(self):
+        main.conf.PRINTER_ID = "b30-113"
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn(b'id="btn-print-barcode"', resp.data)
+
+    def test_main_reads_settings_only_through_the_fallback(self):
+        import ast
+        tree = ast.parse(Path(main.__file__).read_text())
+        direct = sorted({
+            f"conf.{node.attr} (line {node.lineno})"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name) and node.value.id == "conf"
+            and node.attr.isupper()
+        })
+        self.assertEqual(direct, [], "read settings with _conf_value(), not conf.NAME, so an "
+                                     "older local instrument_conf.py cannot crash the app")

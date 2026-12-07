@@ -67,16 +67,17 @@ def _check_browse_queue():
         # where the first invocation otherwise returns empty.
         _tk_root.update()
         is_session = registry.INSTRUMENT_SESSION_MODES.get(instrument_name, False)
+        browse_dir = _conf_value("DEFAULT_BROWSE_DIR")
         if is_session:
             kwargs = {"master": _tk_root, "title": "Select session folder"}
-            if conf.DEFAULT_BROWSE_DIR:
-                kwargs["initialdir"] = conf.DEFAULT_BROWSE_DIR
+            if browse_dir:
+                kwargs["initialdir"] = browse_dir
             path = filedialog.askdirectory(**kwargs)
             paths = [path] if path else []
         else:
             kwargs = {"master": _tk_root, "title": "Select file(s)"}
-            if conf.DEFAULT_BROWSE_DIR:
-                kwargs["initialdir"] = conf.DEFAULT_BROWSE_DIR
+            if browse_dir:
+                kwargs["initialdir"] = browse_dir
             paths = list(filedialog.askopenfilenames(**kwargs))
         _browse_result.put(paths)
     finally:
@@ -108,7 +109,7 @@ def _get_crucible_hub_url() -> str:
 @app.get("/")
 def index():
     return render_template("index.html",
-                           print_barcode_enabled=bool(conf.PRINTER_ID),
+                           print_barcode_enabled=bool(_conf_value("PRINTER_ID")),
                            crucible_version=crucible.__version__,
                            crucible_hub_url=_get_crucible_hub_url(),
                            panel_templates=registry.PANEL_TEMPLATES,
@@ -150,7 +151,7 @@ def get_instruments():
     return jsonify({
         "instruments": instruments,
         "labels": labels,
-        "default": conf.DEFAULT_INSTRUMENT_NAME,
+        "default": _conf_value("DEFAULT_INSTRUMENT_NAME"),
         "ui_modes": registry.INSTRUMENT_UI_MODE,
         "holder_layouts": registry.INSTRUMENT_HOLDER_LAYOUTS,
         "default_holder_layouts": registry.DEFAULT_HOLDER_LAYOUTS,
@@ -240,6 +241,14 @@ _KIND_DEFAULTS = {
     "dict_str": {},
     "dict_list": {},
 }
+
+
+def _conf_value(name):
+    """Read a setting from the machine-local instrument_conf.py, falling back to the
+    config panel's default when that file predates the setting. The local file is
+    gitignored, so a pull never adds new settings to it; a direct conf.NAME read
+    would crash every page on such a machine until someone edited it by hand."""
+    return getattr(conf, name, _KIND_DEFAULTS[EDITABLE_FIELDS[name]])
 
 
 def _to_json(kind, value):

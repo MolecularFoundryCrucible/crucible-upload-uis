@@ -42,6 +42,26 @@ class TestGetEmiFileName(unittest.TestCase):
         assert pb.get_emi_file_name("sample_042.ser") == "sample.emi"
 
 
+
+class TestTemSessionFileTypes(unittest.TestCase):
+    """TitanX and Themis users upload JPG exports alongside their TEM data."""
+
+    def test_jpg_is_discovered_and_emi_only_travels_with_its_ser(self):
+        import tempfile
+        for instrument in ("titanx", "themis"):
+            with self.subTest(instrument=instrument), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for name in ("overview.jpg", "detail.JPG", "scan_001.ser", "scan.emi"):
+                    (root / name).write_bytes(b"x")
+
+                found = {Path(f).name for f in pb.task_identify_session_files.fn(tmp, instrument)}
+
+                self.assertEqual(found, {"overview.jpg", "detail.JPG", "scan_001.ser"})
+                self.assertEqual(
+                    pb._session_files_with_companions(str(root / "scan_001.ser")),
+                    [str(root / "scan_001.ser"), str(root / "scan.emi")],
+                )
+
 # ── GC-EC electrode sample resolution ───────────────────────────────────────
 
 class TestApplySampleMetadata(unittest.TestCase):

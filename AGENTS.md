@@ -45,7 +45,7 @@ Snapshot checked on **2026-12-01**, before committing the unclaimed-TXT routing 
 | Remote state | Base `main` matched `origin/main` when checked |
 | Tracked working tree | Clean before this follow-up |
 | Excluded untracked file | `tests/2026-04-02_11-40-14.yaml`; pre-existing, left untouched and not inspected |
-| Tests | **81 passed**, including 21 SPECTRE tests with synthetic files and mocked live writes |
+| Tests | **82 passed**, including 21 SPECTRE tests with synthetic files and mocked live writes |
 | Python | `.python-version` selects **3.13**; `requires-python = ">=3.13"` |
 | Package manager | `uv`; dependencies are resolved in `uv.lock` |
 | Configured lint/format/CI | None found in this repository |
@@ -667,11 +667,11 @@ Run the repository tests with:
 uv run pytest
 ```
 
-Current observed result on 2026-12-07:
+Current observed result on 2026-12-09:
 
 ```text
-81 collected
-81 passed
+82 collected
+82 passed
 ```
 
 The two formerly stale session tests documented in an earlier version of this
